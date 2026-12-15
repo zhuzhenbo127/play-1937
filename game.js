@@ -1,3 +1,72 @@
+// 仅联网版加载。事件队列与战役存档完全独立。
+const metrics=(()=>{
+ const url='https://play-1937-events.godzilla127.chatgpt.site/event'
+ const prefix='militarism.stats.',queue=prefix+'queue',disabled=prefix+'off',profile=prefix+'id'
+ const id=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')
+ const blocked=()=>navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'
+ let timer,busy=false,failures=0,seen=false
+ const on=()=>{try{return !blocked()&&!localStorage.getItem(disabled)&&!!window.crypto?.getRandomValues}catch{return false}}
+ function load(){
+  try{return JSON.parse(localStorage.getItem(queue)||'[]').filter(x=>Array.isArray(x)&&x[4]>Date.now()-604800000).slice(-160)}catch{return []}
+ }
+ function later(ms){
+  clearTimeout(timer)
+  timer=setTimeout(send,ms)
+ }
+ async function send(){
+  if(busy||!on()||!navigator.onLine)return
+  const batch=load().slice(0,40)
+  if(!batch.length)return
+  busy=true
+  let stop
+  try{
+   const controller=new AbortController()
+   stop=setTimeout(()=>controller.abort(),8500)
+   const v=localStorage.getItem(profile)
+   if(!v)return
+   const res=await fetch(url,{method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',keepalive:true,signal:controller.signal,body:JSON.stringify({v,events:batch})})
+   if(res.status!==204)throw Error()
+   const done=new Set(batch.map(e=>e[0]))
+   if(on()){
+    const rest=load().filter(e=>!done.has(e[0]))
+    localStorage.setItem(queue,JSON.stringify(rest))
+    failures=0
+    if(rest.length)later(500)
+   }
+  }catch{if(++failures<3)later(failures*45000)}
+  finally{clearTimeout(stop);busy=false}
+ }
+ function event(kind,f=-1,i=-1){
+  try{
+   if(!on())return
+   if(!localStorage.getItem(profile))localStorage.setItem(profile,id())
+   const items=load()
+   items.push([id(),kind,f,i,Date.now()])
+   localStorage.setItem(queue,JSON.stringify(items.slice(-160)))
+   if(!failures)later(750)
+  }catch{}
+ }
+ function view(){if(!seen&&!document.hidden){seen=true;event('view')}}
+ function info(){
+  dialog('<h2>匿名统计</h2><article>联网版用随机浏览器标识统计访问次数、教学进度、阵营与关卡结果，帮助改进游戏。统计服务不读取微信账号，不上传战役存档。未送达的事件最多在本机保留七天。关闭后将清除此设备的统计标识和待发送记录，不影响游戏进度。</article>'+(blocked()?'<p>浏览器已要求禁止跟踪，统计已关闭。</p>':btn('statsSwitch',on()?'关闭匿名统计':'开启匿名统计','gold')))
+ }
+ function toggle(){
+  try{
+   if(on()){
+    localStorage.setItem(disabled,'1')
+    clearTimeout(timer);localStorage.removeItem(profile);localStorage.removeItem(queue)
+   }else{localStorage.removeItem(disabled);failures=0;seen=false;view()}
+  }catch{}
+  home()
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(failures===0)send()}else view()})
+ window.addEventListener('online',()=>{failures=0;later(550)})
+ window.addEventListener('pagehide',()=>{if(!failures)send()})
+ view()
+ return {event,info,toggle,on}
+})()
+
+;
 const routes=[
   {
     "name": "北日本",
@@ -580,6 +649,7 @@ const lessonSteps=[
  ['end','点「送出信件」','西街会从二级降到一级，仍归你。两颗星都在，四站也够了，所以这一轮能赢。']
 ]
 function beginLesson(progress){
+ metrics.event('lesson')
  const base=config(0,0)
  c={...base,practice:true,rounds:2,need:4,pic:"nanjing",names:base.names.map((n,i)=>({5:"学堂",6:"石桥",7:"河埠"}[i]||n)),xy:base.xy.map((p,i)=>({4:[13,56],5:[37,50],6:[62,55],7:[86,47]}[i]||p)),bonus:-2,opp:[7],opponents:[],depots:[],
     edges:base.edges.filter(edge=>edge.every(j=>j>=4&&j<=7))}
@@ -614,7 +684,7 @@ function highlightStep(){
 function finishLesson(){
  const pass=won(c,s)
  if(!pass)return beginLesson()
- prefs.introDone=true;delete prefs.training;persist()
+ metrics.event('taught');prefs.introDone=true;delete prefs.training;persist()
  show('result','<div class="message">'+endingPortrait(3)+'<h2>信已送出</h2><article>西街的存根还在。河埠最后一班船离岸前，取信人接过了草图。<br>落款只有三个字。<br><b>许静秋</b></article>'+btn('relay','追踪这封信','gold')+'</div>')
 }
 
@@ -681,7 +751,7 @@ function retire(){
  prefs.retired??={}
  prefs.retired[f]={i}
  prefs.games[f]=null;prefs.last=prefs.games.findIndex(Boolean)
- persist();farewell(f)
+ metrics.event('retire',f,i);persist();farewell(f)
 }
 // 终章按页阅读，没有自动翻页。人物与档案照片均保持静止。
 let album
@@ -721,6 +791,7 @@ function archivePhoto(cls,alt){
 }
 // 只有共同终章衔接真实历史。单线尾声和单线退场在自己的最后一页返回。
 function openFinale(pages){
+ metrics.event('ending');if(all()<30)metrics.event('branch')
  const storyLength=pages.length
  pages.push(
   ['军国末日','全剧终',premise,''],
@@ -918,7 +989,7 @@ function home(){
  const resume=saved()
  show('home',air()+'<div class="homeBody"><div class="year">1937 <b>✦</b> 1973</div><h1>军国末日</h1><div class="en">THE END OF MILITARISM</div><div class="authorLine">作者　朱振博</div><section class="menu">'+
  (resume?btn('resume-'+prefs.last,'继续战役 <small>'+routes[prefs.last].name+' · '+num(resume.i+1)+'</small>'+icon('next'),'gold'):'')+
- (introduced()?btn('cast','选择战役',resume?'':'gold')+btn('web',icon('book')+'案件关系网')+btn('prologue','重看序章'):btn(prefs.training?'lesson':'prologue',(prefs.training?'继续送信':'开始故事')+icon('next'),'gold'))+'</section></div><footer><span>架空历史　/　回合制战略　　'+num(all())+' / 30</span>'+tools()+'</footer>')
+ (introduced()?btn('cast','选择战役',resume?'':'gold')+btn('web',icon('book')+'案件关系网')+btn('prologue','重看序章'):btn(prefs.training?'lesson':'prologue',(prefs.training?'继续送信':'开始故事')+icon('next'),'gold'))+'</section></div><footer><span>架空历史　/　回合制战略　　'+num(all())+' / 30</span>'+btn('statsInfo','匿名统计 · '+(metrics.on()?'开':'关'),'text statsInfo')+tools()+'</footer>')
 }
 function titleBar(a,label){return '<header>'+back(a,label)+'<div class="brand">军国末日</div>'+tools()+'</header>'}
 function cast(){
@@ -964,7 +1035,7 @@ function saveBoard(){
 function resume(f){
  const g=prefs.games[f]
  c=g.c;s=g.s;historyStack=g.historyStack
- prefs.last=f;persist();enter()
+ metrics.event('play',f,c.i);prefs.last=f;persist();enter()
 }
 function enter(){
  selected=null;skillMode=false
@@ -1042,11 +1113,13 @@ function result(){
  const ok=won(c,s),i=c.i,f=c.f
  const stars=1+Number(s.stock>=2)+Number(count(c,s)>c.need)
  const line=scripts[f][i]
+ metrics.event(ok?'win':'fail',f,i)
  if(!ok)return setback(f,i)
  const old=prefs.records[f][i]
  prefs.records[f][i]={choice:s.choice,met:s.met||old?.met,trace:s.trace,sites:s.v.map((v,j)=>j).filter(j=>s.v[j]>0).sort((a,b)=>s.v[b]-s.v[a]),stars:Math.max(stars,old?.stars||0)}
  prefs.games[f]=null;prefs.last=prefs.games.findIndex(Boolean)
  persist()
+ if(!old&&all()===30)metrics.event('clear')
  ;[62,69,74,77].forEach((v,i)=>note(v,1.5,.06,i*.14))
  const next=total(f)===10?'ending-'+f:i===9?'cast':'inspect-'+f+'-'+(i+1)
  const label=total(f)===10?'下一页':i===9?'切换阵营':'追查下年'
@@ -1054,6 +1127,9 @@ function result(){
 }
 function handle(action){
  const [a,b,d]=action.split('-'),f=Number(b),i=Number(d)
+ if(a==='statsInfo')return metrics.info()
+ if(a==='statsSwitch'){modal.close();return metrics.toggle()}
+ if(screen==='home'&&['prologue','lesson','resume','cast','web'].includes(a))metrics.event('start')
  if(a==='sound'){
  prefs.sound=!prefs.sound
  if(!prefs.sound){clearInterval(musicTimer);musicTimer=null;audio?.suspend()}else music()
@@ -1092,7 +1168,7 @@ function handle(action){
  case 'retire':return retire()
  case 'follow':return followYear(f,i)
  case 'farewell':return farewell(f)
- case 'deploy':c=loadWorld(c.f,c.i);s=fresh(c);historyStack=[];saveBoard();return enter()
+ case 'deploy':c=loadWorld(c.f,c.i);s=fresh(c);historyStack=[];metrics.event('play',c.f,c.i);saveBoard();return enter()
  case 'reset':if(c.practice)return beginLesson();return confirmAction('重开本关','回到本关第一轮，读取其余两线最新部署。年度事件不变。','deploy')
  case 'undo':if(historyStack.length){s=historyStack.pop();saveBoard();enter()}return
  case 'site':

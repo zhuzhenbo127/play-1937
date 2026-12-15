@@ -592,4 +592,6 @@ dialog article a{color:#e5d8bc;text-underline-offset:.22em}
  .person h2{margin:.35em 0 .5em}
 }
 
+footer button.statsInfo{padding:8px 2px;font-size:12px;letter-spacing:0;color:#e1d4bf;white-space:nowrap}@media(max-width:420px){footer .tools{gap:4px}footer{gap:3px;padding-inline:2vw}footer>span{font-size:10px;letter-spacing:0}}
+
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:manipulation}button.covered{touch-action:pan-y}body{padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
